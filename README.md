@@ -1,23 +1,16 @@
 # Hello API
 
-A serverless HTTP API deployed on AWS using API Gateway (HTTP API) and Lambda, provisioned with Terraform.
+Simple serverless HTTP API on AWS. Uses API Gateway (HTTP API) to front a Python Lambda function, all provisioned with Terraform.
 
 ## Architecture
 
 ```
-Client ──► API Gateway (HTTP API) ──► Lambda (Python 3.12)
+Client -> API Gateway (HTTP API) -> Lambda (Python 3.12)
 ```
 
-**Key design decisions:**
+I went with HTTP API (v2) rather than REST API (v1) because it's cheaper, has lower latency, and the extra features of REST API (request validation, usage plans, etc.) aren't needed here. Python was a natural choice for the Lambda runtime since the handler has zero external dependencies, which keeps the deployment package small and cold starts fast.
 
-| Decision | Choice | Rationale |
-|---|---|---|
-| API Gateway type | HTTP API (v2) | Lower latency, ~70% cheaper than REST API, native Lambda proxy support |
-| Lambda runtime | Python 3.12 | Zero dependencies, fast cold starts (~80ms), simple packaging |
-| IaC tool | Terraform | Declarative, reproducible, widely adopted |
-| CI/CD | GitHub Actions | Tight GitHub integration, free for public repos |
-| Terraform state | S3 backend with versioning | Shared state for local and CI/CD, protected by bucket versioning |
-| Deployment packaging | `archive_file` data source | Keeps Lambda zip in sync with source, no external build step |
+Terraform state lives in an S3 bucket with versioning enabled so that both local runs and CI/CD share the same state.
 
 ## Prerequisites
 
@@ -28,13 +21,9 @@ Client ──► API Gateway (HTTP API) ──► Lambda (Python 3.12)
 ## Quick Start
 
 ```bash
-# Install dev dependencies
 pip install -r requirements-dev.txt
 
-# Run tests
 make test
-
-# Initialise and deploy
 make init
 make plan
 make apply
@@ -44,57 +33,45 @@ make apply
 
 ```
 .
-├── .github/workflows/     # CI/CD pipelines
-│   ├── ci.yml             # PR validation: lint, test, terraform validate & plan
-│   └── deploy.yml         # Main branch: test, then terraform apply
+├── .github/workflows/
+│   ├── ci.yml              # Runs on PRs: lint, test, tf validate & plan
+│   └── deploy.yml          # Runs on push to main: test then tf apply
 ├── src/
-│   └── handler.py         # Lambda function
+│   └── handler.py          # Lambda function
 ├── tests/
-│   └── test_handler.py    # Unit tests
+│   └── test_handler.py     # Unit tests
 ├── terraform/
-│   ├── api_gateway.tf     # HTTP API, integration, route, stage
-│   ├── lambda.tf          # Lambda function, IAM role, CloudWatch log group
-│   ├── outputs.tf         # API endpoint URL, function name & ARN
-│   ├── providers.tf       # AWS provider with default tags
-│   ├── variables.tf       # Input variables with validation
-│   └── versions.tf        # Required Terraform & provider versions, S3 backend
-├── Makefile               # Common tasks
-├── pytest.ini             # Pytest configuration
-└── requirements-dev.txt   # Dev dependencies (pytest, ruff)
+│   ├── api_gateway.tf      # HTTP API, integration, route, stage
+│   ├── lambda.tf           # Lambda function, IAM role, log group
+│   ├── outputs.tf
+│   ├── providers.tf
+│   ├── variables.tf
+│   └── versions.tf         # Provider versions and S3 backend config
+├── Makefile
+├── pytest.ini
+└── requirements-dev.txt
 ```
 
 ## CI/CD
 
-Two GitHub Actions workflows handle the pipeline:
+There are two GitHub Actions workflows:
 
-- **CI** (`ci.yml`) — runs on pull requests to `main`:
-  - Python linting and formatting checks (ruff)
-  - Unit tests (pytest)
-  - Terraform format check, init, validate, and plan
+**CI** (`ci.yml`) runs on pull requests against `main`. It lints the Python code with ruff, runs pytest, and does a `terraform fmt -check`, `validate`, and `plan`.
 
-- **Deploy** (`deploy.yml`) — runs on push to `main`:
-  - Runs unit tests as a gate
-  - Applies Terraform changes to AWS
+**Deploy** (`deploy.yml`) runs when commits land on `main`. It gates on tests passing, then does `terraform apply`. It can also be triggered manually via `workflow_dispatch`.
 
-### Required GitHub Secrets
+Both workflows pull AWS credentials from GitHub environment secrets. These need to be configured under the `dev` environment in the repo settings (Settings > Environments > dev):
 
-| Secret | Description |
-|---|---|
-| `AWS_ACCESS_KEY_ID` | AWS access key for deployment |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key for deployment |
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
 
-Secrets must be set on the **`dev` GitHub environment** (Settings → Environments → dev).
+## What I'd add for production
 
-## Production Considerations
-
-This is a minimal deployment suitable for demonstration. For production use, consider:
-
-- **State locking**: Add a DynamoDB table for Terraform state locking to prevent concurrent modifications
-- **OIDC authentication**: Replace static AWS credentials with GitHub OIDC federation
-- **Custom domain**: Attach a custom domain via Route 53 and ACM certificate
-- **Environments**: Promote through dev → staging → prod using Terraform workspaces or separate state files
-- **Monitoring**: Add CloudWatch alarms for Lambda errors and API Gateway 5xx rates
-- **WAF**: Attach AWS WAF to API Gateway for request filtering
+- DynamoDB table for Terraform state locking (prevents concurrent applies)
+- GitHub OIDC federation instead of static AWS keys
+- Custom domain with Route 53 and an ACM cert
+- CloudWatch alarms on Lambda errors and API Gateway 5xx rates
+- Separate state files or workspaces per environment (dev/staging/prod)
 
 ## Cleanup
 
