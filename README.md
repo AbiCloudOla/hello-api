@@ -16,6 +16,7 @@ Client ──► API Gateway (HTTP API) ──► Lambda (Python 3.12)
 | Lambda runtime | Python 3.12 | Zero dependencies, fast cold starts (~80ms), simple packaging |
 | IaC tool | Terraform | Declarative, reproducible, widely adopted |
 | CI/CD | GitHub Actions | Tight GitHub integration, free for public repos |
+| Terraform state | S3 backend with versioning | Shared state for local and CI/CD, protected by bucket versioning |
 | Deployment packaging | `archive_file` data source | Keeps Lambda zip in sync with source, no external build step |
 
 ## Prerequisites
@@ -56,7 +57,7 @@ make apply
 │   ├── outputs.tf         # API endpoint URL, function name & ARN
 │   ├── providers.tf       # AWS provider with default tags
 │   ├── variables.tf       # Input variables with validation
-│   └── versions.tf        # Required Terraform & provider versions
+│   └── versions.tf        # Required Terraform & provider versions, S3 backend
 ├── Makefile               # Common tasks
 ├── pytest.ini             # Pytest configuration
 └── requirements-dev.txt   # Dev dependencies (pytest, ruff)
@@ -82,11 +83,13 @@ Two GitHub Actions workflows handle the pipeline:
 | `AWS_ACCESS_KEY_ID` | AWS access key for deployment |
 | `AWS_SECRET_ACCESS_KEY` | AWS secret key for deployment |
 
+Secrets must be set on the **`dev` GitHub environment** (Settings → Environments → dev).
+
 ## Production Considerations
 
 This is a minimal deployment suitable for demonstration. For production use, consider:
 
-- **Remote state**: Use an S3 backend with DynamoDB locking for Terraform state
+- **State locking**: Add a DynamoDB table for Terraform state locking to prevent concurrent modifications
 - **OIDC authentication**: Replace static AWS credentials with GitHub OIDC federation
 - **Custom domain**: Attach a custom domain via Route 53 and ACM certificate
 - **Environments**: Promote through dev → staging → prod using Terraform workspaces or separate state files
